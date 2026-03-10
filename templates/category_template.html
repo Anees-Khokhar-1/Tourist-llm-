@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tourist LLM Pipeline</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6f8;
+            color: #222;
+            padding: 24px;
+        }
+
+        .container {
+            max-width: 1120px;
+            margin: 0 auto;
+            background: #fff;
+            border-radius: 14px;
+            padding: 28px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 18px;
+            color: #1f7a3d;
+        }
+
+        h2 {
+            margin-bottom: 18px;
+            color: #333;
+        }
+
+        .search-bar {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+
+        .search-bar input {
+            width: 360px;
+            max-width: 100%;
+            padding: 12px 14px;
+            border: 1px solid #d8dee4;
+            border-radius: 10px;
+            font-size: 15px;
+        }
+
+        .search-bar button {
+            padding: 12px 18px;
+            border: none;
+            border-radius: 10px;
+            background: #1f7a3d;
+            color: #fff;
+            cursor: pointer;
+            font-size: 15px;
+        }
+
+        .breadcrumb {
+            margin-bottom: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .breadcrumb a {
+            color: #1f7a3d;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .card-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 14px;
+            margin-top: 16px;
+        }
+
+        .card-link {
+            display: block;
+            padding: 16px 18px;
+            border: 1px solid #e3e7eb;
+            border-radius: 12px;
+            background: #fafafa;
+            color: #222;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+
+        .card-link:hover {
+            border-color: #1f7a3d;
+            background: #f1fff6;
+            transform: translateY(-2px);
+        }
+
+        .card-title {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 6px;
+        }
+
+        .card-meta {
+            font-size: 13px;
+            color: #666;
+        }
+
+        .empty {
+            padding: 18px;
+            background: #fff3f3;
+            border: 1px solid #ffd4d4;
+            color: #b30000;
+            border-radius: 10px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 16px;
+        }
+
+        th, td {
+            padding: 12px;
+            border-bottom: 1px solid #e6e6e6;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th { background: #f5f5f5; }
+
+        tr:hover { background: #fafafa; }
+
+        .back-link {
+            display: inline-block;
+            margin-top: 18px;
+            color: #1f7a3d;
+            text-decoration: none;
+            font-weight: bold;
+        }
+
+        .section-note {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+
+    <h1>Tourist LLM Pipeline</h1>
+
+    <form action="/search" method="post" class="search-bar">
+        <input
+            type="text"
+            name="query"
+            placeholder="Search category, subcategory or activity..."
+            required
+        >
+        <button type="submit">Search</button>
+    </form>
+
+    {% if view == "categories" %}
+        <h2>Main Categories</h2>
+        <p class="section-note">Click any main category to open its subcategories.</p>
+
+        {% if main_categories %}
+            <div class="card-list">
+                {% for c in main_categories %}
+                    <a class="card-link" href="/category/{{ c['id'] }}">
+                        <div class="card-title">{{ c['name'] }}</div>
+                        <div class="card-meta">Usage Count: {{ c['usage_count'] }}</div>
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty">No main categories found.</div>
+        {% endif %}
+    {% endif %}
+
+    {% if view == "subcategories" %}
+        <div class="breadcrumb">
+            <a href="/">Main Categories</a> / {{ main_category['name'] }}
+        </div>
+
+        <h2>{{ main_category['name'] }}</h2>
+        <p class="section-note">Clean and reusable subcategories for this main category.</p>
+
+        {% if subcategories %}
+            <div class="card-list">
+                {% for s in subcategories %}
+                    <a class="card-link" href="/subcategory/{{ s['id'] }}">
+                        <div class="card-title">{{ s['name'] }}</div>
+                        <div class="card-meta">Usage Count: {{ s['usage_count'] }}</div>
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty">No subcategories found for this main category.</div>
+        {% endif %}
+
+        <a class="back-link" href="/">← Back to Main Categories</a>
+    {% endif %}
+
+    {% if view == "activities" %}
+        <div class="breadcrumb">
+            <a href="/">Main Categories</a> /
+            <a href="/category/{{ main_category['id'] }}">{{ main_category['name'] }}</a> /
+            {{ subcategory['name'] }}
+        </div>
+
+        <h2>{{ subcategory['name'] }}</h2>
+        <p class="section-note">Activities linked with this subcategory.</p>
+
+        {% if data %}
+            <table>
+                <tr>
+                    <th>Main Category</th>
+                    <th>Subcategory</th>
+                    <th>Canonical Activity</th>
+                    <th>Tags</th>
+                    <th>Confidence</th>
+                </tr>
+                {% for row in data %}
+                    <tr>
+                        <td>{{ row['main_category_name'] }}</td>
+                        <td>{{ row['subcategory_name'] }}</td>
+                        <td>{{ row['canonical_name'] }}</td>
+                        <td>{{ row['tags'] }}</td>
+                        <td>{{ row['confidence'] }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <div class="empty">No activities found for this subcategory.</div>
+        {% endif %}
+
+        <a class="back-link" href="/category/{{ main_category['id'] }}">← Back to Subcategories</a>
+    {% endif %}
+
+    {% if view == "search" %}
+        <div class="breadcrumb">
+            <a href="/">Home</a> / Search Results
+        </div>
+
+        <h2>Results for "{{ query }}"</h2>
+
+        {% if data %}
+            <table>
+                <tr>
+                    <th>Main Category</th>
+                    <th>Subcategory</th>
+                    <th>Activity</th>
+                </tr>
+                {% for row in data %}
+                    <tr>
+                        <td>
+                            <a href="/category/{{ row['main_category_id'] }}">{{ row['main_category'] }}</a>
+                        </td>
+                        <td>
+                            {% if row['subcategory_id'] %}
+                                <a href="/subcategory/{{ row['subcategory_id'] }}">{{ row['subcategory'] }}</a>
+                            {% else %}
+                                -
+                            {% endif %}
+                        </td>
+                        <td>{{ row['canonical_name'] }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        {% else %}
+            <div class="empty">No results found.</div>
+        {% endif %}
+
+        <a class="back-link" href="/">← Back to Main Categories</a>
+    {% endif %}
+
+</div>
+</body>
+</html>
