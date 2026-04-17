@@ -1,234 +1,346 @@
-Tourist LLM Data Processing Pipeline
+# 🌍 Tourism Intelligence Pipeline
 
-An automated LLM-powered data processing pipeline that ingests raw tourist website data (JSON), cleans and normalizes it, intelligently merges activities across multiple sources, auto-generates categories using AI, and stores a unified dataset in SQLite and CSV.
+An end-to-end data pipeline that ingests raw tourism activity data from multiple sources (Booking.com, Groupon, Headout, etc.), classifies them into categories using **OpenAI GPT**, ranks them by tag frequency, enriches with ML insights, and serves the results via a **FastAPI** web application backed by **Supabase (PostgreSQL)**.
 
-This system is designed to work fully automatically once running.
+---
 
-🚀 Key Features
+## 📋 Table of Contents
 
-✅ Automatic ingestion of raw tourist JSON files
+- [Architecture](#-architecture)
+- [Project Structure](#-project-structure)
+- [Pipeline Flow](#-pipeline-flow)
+- [Installation](#-installation)
+- [Configuration](#-configuration)
+- [Usage](#-usage)
+- [API Endpoints](#-api-endpoints)
+- [Modules Reference](#-modules-reference)
+- [Data Schema](#-data-schema)
+- [Tech Stack](#-tech-stack)
 
-✅ Auto-detection of data source (Booking, Groupon, etc.)
+---
 
-✅ Data cleaning & normalization (text, currency ISO, dates)
+## 🏗 Architecture
 
-✅ Fuzzy matching to merge similar activity names
+```
+┌──────────────┐     ┌──────────────┐     ┌──────────────────┐     ┌──────────────┐
+│  Raw JSON    │────▶│  Ingestion   │────▶│  LLM Tagging &   │────▶│  Analytics   │
+│  (data/raw/) │     │  & Cleaning  │     │  Classification  │     │  & Ranking   │
+└──────────────┘     └──────────────┘     └──────────────────┘     └──────┬───────┘
+                                                                          │
+       ┌──────────────┐     ┌──────────────┐     ┌──────────────┐         │
+       │  FastAPI UI  │◀────│  Supabase    │◀────│  ML          │◀────────┘
+       │  (Web App)   │     │  (Database)  │     │  Enrichment  │
+       └──────────────┘     └──────────────┘     └──────────────┘
+```
 
-✅ AI-powered category creation & tagging (dynamic, no hardcoding)
+---
 
-✅ Cross-file activity unification (global canonical registry)
+## 📁 Project Structure
 
-✅ Price comparison across multiple sources
-
-✅ Duplicate offer prevention
-
-✅ SQLite database storage
-
-✅ Unified CSV export
-
-✅ Fully automated via folder watcher
-
-🧠 How It Works (High-Level Flow)
-Raw JSON files
-      ↓
-Ingestion & Cleaning
-      ↓
-Fuzzy Name Clustering
-      ↓
-LLM Classification & Tagging
-      ↓
-Global Activity Merge (cross-file)
-      ↓
-Offers Stored (price comparison preserved)
-      ↓
-SQLite Database + Unified CSV Export
-📁 Project Structure
-tourist-llm-pipeline/
+```
+tourist-llm/
+├── app/                        # Core pipeline modules
+│   ├── config.py               # Settings loaded from .env
+│   ├── ingest.py               # Multi-source JSON parsers (Booking, Groupon, Headout, Generic)
+│   ├── clean.py                # Data cleaning, deduplication, currency normalization
+│   ├── canonical.py            # Fuzzy-matching based activity clustering
+│   ├── llm.py                  # OpenAI GPT classification (categories, subcategories, tags)
+│   ├── pipeline.py             # Main data pipeline (ingest → clean → cluster → classify → CSV)
+│   ├── db.py                   # Database schema, migrations, and query functions
+│   ├── repo.py                 # Repository layer (CRUD for categories, activities, offers)
+│   ├── orchestrator.py         # Full pipeline orchestrator (startup automation)
+│   ├── watcher.py              # Raw file detection and archiving
+│   ├── file_watcher.py         # Watchdog-based live file monitor
+│   ├── export.py               # CSV export utilities
+│   ├── cli_dashboard.py        # Terminal UI with colored output and progress bars
+│   └── utils_hash.py           # Stable hashing utility
 │
-├── main.py                # FastAPI entry point
-├── run.py                 # Optional helper runner
+├── analytics/                  # Data analytics modules
+│   ├── dataset_loader.py       # CSV dataset loader with type coercion
+│   ├── data_quality.py         # Missing values, duplicates, completeness checks
+│   ├── price_analysis.py       # Price comparison across activities and sources
+│   ├── tag_analysis.py         # Tag frequency analysis across categories
+│   ├── category_analysis.py    # Category distribution and average pricing
+│   ├── source_analysis.py      # Source distribution analysis
+│   └── ranking.py              # Category & subcategory ranking by tag frequency
 │
-├── app/
-│   ├── watcher.py         # Auto-detect new JSON files
-│   ├── pipeline.py        # Full processing pipeline
-│   ├── config.py          # Settings, paths, OpenAI config
-│   ├── ingest.py          # Read & parse raw JSON
-│   ├── clean.py           # Normalize text, currency, dates
-│   ├── canonical.py       # Fuzzy clustering logic
-│   ├── llm.py             # OpenAI logic + auto category creation
-│   ├── db.py              # SQLite schema & connection
-│   ├── repo.py            # DB insert/update & global merge logic
-│   └── export.py          # Unified CSV exporter
+├── ml/                         # Machine learning modules
+│   ├── preprocessing.py        # Text field preprocessing for ML
+│   ├── clustering.py           # TF-IDF + KMeans activity clustering
+│   ├── price_bands.py          # Quantile-based price band classification
+│   └── anomaly_detection.py    # IQR-based price anomaly detection
+│
+├── scripts/                    # Orchestration scripts
+│   ├── run_analytics.py        # Runs all analytics + ranking
+│   ├── run_ml.py               # Runs ML enrichment pipeline
+│   ├── load_to_supabase.py     # Loads enriched data into Supabase PostgreSQL
+│   ├── generate_dataset.py     # Synthetic dataset generation (development)
+│   └── health_check.py         # System health check utility
+│
+├── templates/
+│   └── category_template.html  # Jinja2 HTML template for the web UI
 │
 ├── data/
-│   ├── raw/               # 🔥 Drop new JSON files here
-│   ├── processed/         # Automatically processed files
-│   ├── exports/           # Final unified CSV
-│   └── llm_cache/         # Cached LLM responses
+│   ├── raw/                    # Drop raw JSON files here (auto-processed)
+│   ├── processed/              # Archived raw JSON files (moved after processing)
+│   ├── exports/                # All pipeline CSVs (final_dataset.csv, ranked, ML-enriched)
+│   └── llm_cache/              # Cached LLM responses
 │
-├── tests/
-│
-├── .env                   # OpenAI API key & config
-├── requirements.txt
-└── README.md
-⚙️ Requirements
+├── main.py                     # FastAPI application entry point
+├── requirements.txt            # Python dependencies
+├── .env                        # Environment variables (not committed)
+└── .gitignore
+```
 
-Python 3.10+
+---
 
-OpenAI API key (billing enabled)
+## 🔄 Pipeline Flow
 
-SQLite (built-in)
+The pipeline processes tourism data in **6 sequential stages**:
 
-Windows / macOS / Linux
+### Stage 1 — Ingestion & Cleaning
+- Reads raw JSON files from `data/raw/`
+- Auto-detects source format (Booking, Groupon, Headout, or Generic)
+- Cleans text, normalizes currencies, deduplicates offers
 
-🧪 Setup Instructions
-1️⃣ Create Virtual Environment
+### Stage 2 — LLM Classification
+- Clusters similar activities using fuzzy matching (RapidFuzz)
+- Sends clusters to **OpenAI GPT** for:
+  - Category assignment (Adventure, Culture, Museums, etc.)
+  - Subcategory assignment (Camel Ride, City Sightseeing, etc.)
+  - Tag generation (desert safari, landmark, cruise, etc.)
+- Saves result as `data/exports/final_dataset.csv`
+
+### Stage 3 — Analytics & Ranking
+- Runs data quality checks, price analysis, tag frequency analysis
+- **Ranks categories** by total tag frequency (most tags = Rank 1)
+- **Ranks subcategories** within each category by tag frequency
+- Saves `data/exports/final_dataset_ranked.csv` with `category_rank` and `subcategory_rank` columns
+
+### Stage 4 — ML Enrichment
+- TF-IDF vectorization + KMeans clustering 
+- Price band classification (budget / standard / premium / luxury)
+- IQR-based price anomaly detection
+- Saves `data/exports/final_dataset_ranked.csv` with ML columns
+
+### Stage 5 — Database Sync
+- Loads the enriched dataset into **Supabase (PostgreSQL)**
+- Creates/updates categories, subcategories, canonical activities, and offers
+- Writes `tag_rank` values for ordered display in the UI
+
+### Stage 6 — Web Application
+- **FastAPI** serves the data via API endpoints and an HTML dashboard
+- Categories displayed ranked by tag frequency (most popular first)
+- Subcategories ordered within each category
+- Search across activities, tags, and categories
+
+---
+
+## 🛠 Installation
+
+### Prerequisites
+- **Python 3.11+**
+- **PostgreSQL** database (Supabase recommended)
+- **OpenAI API key** (GPT-4.1-mini or similar)
+
+### Setup
+
+```bash
+# Clone the repository
+git clone 
+cd tourist-llm
+
+# Create virtual environment
 python -m venv .venv
 
-Activate:
-
-Windows
-
+# Activate it
+# Windows:
 .venv\Scripts\activate
-
-macOS / Linux
-
+# Linux/Mac:
 source .venv/bin/activate
-2️⃣ Install Dependencies
+
+# Install dependencies
 pip install -r requirements.txt
-3️⃣ Configure Environment Variables
+```
 
-Create a .env file in project root:
+---
 
-OPENAI_API_KEY=sk-xxxxxxxxxxxxxxxxxxxxxxxx
+## ⚙ Configuration
+
+Create a `.env` file in the project root:
+
+```env
+# OpenAI
+OPENAI_API_KEY=sk-your-api-key-here
 OPENAI_MODEL=gpt-4.1-mini
 
-⚠️ Do NOT commit .env to GitHub.
+# Database (Supabase PostgreSQL)
+DATABASE_URL=postgresql://user:password@host:port/dbname?sslmode=require
 
-▶️ Running the System
-Start the Server
+# Data Directories
+DATA_DIR=./data
+RAW_DIR=./data/raw
+PROCESSED_DIR=./data/processed
+EXPORTS_DIR=./data/exports
+LLM_CACHE_DIR=./data/llm_cache
+
+# Watcher
+WATCH_POLL_SECONDS=2
+
+# Fuzzy Matching Thresholds
+CATEGORY_FUZZY_THRESHOLD=0.88
+CANONICAL_FUZZY_THRESHOLD=0.90
+```
+
+---
+
+## 🚀 Usage
+
+### Start the Server
+
+```bash
 uvicorn main:app --reload
+```
 
-You should see:
+The server starts on `http://127.0.0.1:8000` and automatically:
+1. Initializes the database schema
+2. Scans `data/raw/` for new JSON files
+3. Runs the full pipeline (ingest → classify → rank → ML → database)
+4. Starts a file watcher for live ingestion of new files
 
-👀 Watching: ./data/raw
-Application startup complete.
-📥 How to Use (Fully Automatic)
-Step 1: Add Raw JSON Files
+### Run Pipeline Steps Individually
 
-Copy or move JSON files into:
+```bash
+# Run only analytics + ranking
+python scripts/run_analytics.py
 
-data/raw/
+# Run only ML enrichment
+python scripts/run_ml.py
 
-Examples:
+# Load data into Supabase
+python scripts/load_to_supabase.py
+```
 
-booking-response-data.json
+### Add New Data
 
-groupon-response-data.json
+Simply drop a JSON file into `data/raw/` — the file watcher will auto-detect and process it through the full pipeline.
 
-Step 2: Automatic Processing
+### Reset Database
 
-The system will automatically:
+```bash
+python reset_db.py
+```
 
-Detect the source
+---
 
-Clean and normalize data
+## 📡 API Endpoints
 
-Merge similar activities across ALL files
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/` | HTML dashboard showing ranked categories |
+| `GET` | `/status` | Server health and dataset status |
+| `GET` | `/categories` | List all main categories (ranked by tag frequency) |
+| `GET` | `/categories/{id}/subcategories` | Subcategories within a category (ranked) |
+| `GET` | `/subcategory/{id}/activities` | Activities with best price offers |
+| `GET` | `/search?q=query` | Search activities, tags, and categories |
+| `POST` | `/pipeline/run` | Trigger the ingestion pipeline |
+| `POST` | `/analytics/run` | Trigger analytics + ranking |
+| `POST` | `/ml/run` | Trigger ML enrichment |
+| `POST` | `/database/load` | Load enriched data into Supabase |
 
-Auto-create categories using AI
+---
 
-Insert offers into SQLite
+## 📦 Modules Reference
 
-Prevent duplicate offers
+### `app/` — Core Pipeline
 
-Move processed files to data/processed/
+| Module | Purpose |
+|--------|---------|
+| `ingest.py` | Parses raw JSON from Booking, Groupon, Headout, or any generic format |
+| `clean.py` | Normalizes currencies, cleans text, deduplicates offers |
+| `canonical.py` | Groups similar activities using fuzzy matching |
+| `llm.py` | Classifies activity clusters via OpenAI GPT into categories/subcategories/tags |
+| `pipeline.py` | Orchestrates: ingest → clean → cluster → classify → export CSV |
+| `db.py` | PostgreSQL schema creation, migrations, and UI query functions |
+| `repo.py` | CRUD operations with fuzzy-match deduplication for categories and activities |
+| `orchestrator.py` | Full startup pipeline: file detection → pipeline → analytics → ML → DB sync |
+| `file_watcher.py` | Watchdog-based live monitoring of `data/raw/` for new JSON files |
 
-No manual command required.
+### `analytics/` — Data Analytics
 
-Step 3: Output
-🗄 Database
+| Module | Purpose |
+|--------|---------|
+| `ranking.py` | Ranks categories and subcategories by tag frequency |
+| `tag_analysis.py` | Counts tag frequencies across categories |
+| `price_analysis.py` | Compares prices across activities and sources |
+| `data_quality.py` | Checks for missing values, duplicates, data completeness |
+| `category_analysis.py` | Category distribution and average pricing statistics |
 
-SQLite file created at:
+### `ml/` — Machine Learning
 
-data/tourist.db
+| Module | Purpose |
+|--------|---------|
+| `clustering.py` | TF-IDF vectorization + KMeans clustering of activities |
+| `price_bands.py` | Quantile-based classification into budget/standard/premium/luxury |
+| `anomaly_detection.py` | IQR method to detect unusual pricing |
 
-Tables:
+---
 
-sources
+## 🗃 Data Schema
 
-categories
+### CSV Output Columns
 
-canonical_activities
+```
+canonical_name          — Normalized activity name
+raw_activity_name       — Original name from source
+category                — Main category (e.g., Adventure)
+subcategory             — Subcategory (e.g., Camel Ride)
+tags                    — Comma-separated tags
+description             — Activity description
+source_name             — Data source (Booking, Groupon, Headout)
+price_amount            — Price value
+price_currency          — Currency code (AED, USD, EUR)
+location_text           — Location string
+external_id             — Source-specific ID
+url                     — Booking URL
+category_rank           — Rank by tag frequency (1 = most popular)
+subcategory_rank        — Rank within parent category
+cluster_id              — ML cluster assignment
+price_band              — budget / standard / premium / luxury
+anomaly_score           — IQR distance score
+is_price_anomaly        — Boolean anomaly flag
+```
 
-offers
+### Database Tables
 
-llm_cache
+| Table | Purpose |
+|-------|---------|
+| `sources` | Data sources (Booking, Groupon, Headout) |
+| `categories` | Hierarchical categories with `parent_id`, `tag_rank`, `usage_count` |
+| `canonical_activities` | Deduplicated activities linked to a category |
+| `activity_subcategories` | Many-to-many mapping between activities and subcategories |
+| `offers` | Individual price offers from different sources |
+| `llm_cache` | Cached OpenAI responses to avoid duplicate API calls |
 
-📊 CSV Export
+---
 
-Unified dataset exported to:
+## 🧰 Tech Stack
 
-data/exports/final_dataset.csv
+| Component | Technology |
+|-----------|-----------|
+| **Language** | Python 3.11+ |
+| **Web Framework** | FastAPI + Uvicorn |
+| **Templates** | Jinja2 HTML |
+| **Database** | Supabase (PostgreSQL) via `psycopg` |
+| **LLM** | OpenAI GPT-4.1-mini |
+| **ML** | scikit-learn (TF-IDF, KMeans, IQR) |
+| **NLP** | RapidFuzz (fuzzy string matching) |
+| **Data** | pandas, NumPy |
+| **File Watching** | watchdog |
+| **CLI** | tqdm progress bars, ANSI colors |
 
-Contains:
+---
 
-Source
+## 📄 License
 
-Canonical activity name
-
-Category
-
-Tags
-
-Price & currency
-
-Location
-
-URL
-
-🔍 Verifying Data (Quick Check)
-python -c "import sqlite3; c=sqlite3.connect('data/tourist.db'); \
-print('sources', c.execute('select count(*) from sources').fetchone()[0]); \
-print('categories', c.execute('select count(*) from categories').fetchone()[0]); \
-print('activities', c.execute('select count(*) from canonical_activities').fetchone()[0]); \
-print('offers', c.execute('select count(*) from offers').fetchone()[0]);"
-🧠 AI Behavior Notes
-
-Categories are NOT predefined
-
-LLM creates new categories when needed
-
-Existing categories are reused intelligently
-
-Similar names across files are merged globally
-
-Offers remain separate to allow price comparison
-
-🔒 Safety & Reliability
-
-LLM calls are cached
-
-Automatic retry & backoff on rate limits
-
-Fallback logic ensures pipeline never crashes
-
-Duplicate offers blocked via DB constraints
-
-🛣 Roadmap (Optional Enhancements)
-
-REST APIs to query data (/offers, /categories)
-
-Batch LLM calls to reduce cost
-
-Confidence scoring & review UI
-
-Support for CSV ingestion
-
-Support for additional tourist platforms
-
-📌 Summary
-
-This project delivers a production-grade, automated, AI-driven tourist data unification pipeline designed for scalability, correctness, and real-world messy data.
-
-Once running, no manual intervention is required.
+This project is private.

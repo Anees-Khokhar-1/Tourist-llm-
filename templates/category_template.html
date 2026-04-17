@@ -3,281 +3,509 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tourist LLM Pipeline</title>
+    <title>Tourism Intelligence Explorer</title>
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg: #f8fafc;
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+        }
 
         body {
-            font-family: Arial, sans-serif;
-            background: #f4f6f8;
-            color: #222;
-            padding: 24px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text-main);
+            margin: 0;
+            padding: 0;
+            line-height: 1.6;
+        }
+
+        .header {
+            background-color: var(--card-bg);
+            padding: 1.5rem 2rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+
+        h1, h2, h3 {
+            margin: 0;
+            font-weight: 600;
         }
 
         .container {
-            max-width: 1120px;
+            max-width: 1200px;
             margin: 0 auto;
-            background: #fff;
-            border-radius: 14px;
-            padding: 28px;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.08);
+            padding: 0 2rem 3rem;
         }
 
-        h1 {
-            text-align: center;
-            margin-bottom: 18px;
-            color: #1f7a3d;
-        }
-
-        h2 {
-            margin-bottom: 18px;
-            color: #333;
-        }
-
-        .search-bar {
+        .search-container {
             display: flex;
-            justify-content: center;
-            gap: 10px;
-            margin-bottom: 24px;
-            flex-wrap: wrap;
+            gap: 0.5rem;
         }
-
-        .search-bar input {
-            width: 360px;
-            max-width: 100%;
-            padding: 12px 14px;
-            border: 1px solid #d8dee4;
-            border-radius: 10px;
-            font-size: 15px;
+        
+        .search-input {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border);
+            border-radius: 0.375rem;
+            width: 300px;
+            font-size: 0.95rem;
         }
-
-        .search-bar button {
-            padding: 12px 18px;
+        
+        .search-input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+        }
+        
+        .btn {
+            padding: 0.5rem 1rem;
+            background-color: var(--primary);
+            color: white;
             border: none;
-            border-radius: 10px;
-            background: #1f7a3d;
-            color: #fff;
+            border-radius: 0.375rem;
             cursor: pointer;
-            font-size: 15px;
+            font-size: 0.95rem;
+            transition: background-color 0.2s;
+        }
+        
+        .btn:hover {
+            background-color: var(--primary-hover);
         }
 
-        .breadcrumb {
-            margin-bottom: 20px;
-            font-size: 14px;
-            color: #666;
+        .nav-controls {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .nav-btn {
+            padding: 0.3rem 0.8rem;
+            background: #e2e8f0;
+            color: #475569;
+            border: 1px solid var(--border);
+            border-radius: 0.25rem;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        
+        .nav-btn:hover {
+            background: #cbd5e1;
+            color: #1e293b;
         }
 
-        .breadcrumb a {
-            color: #1f7a3d;
+        .nav-breadcrumb {
+            margin-bottom: 2rem;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+        
+        .nav-breadcrumb a {
+            color: var(--primary);
             text-decoration: none;
-            font-weight: bold;
+            cursor: pointer;
+        }
+        
+        .nav-breadcrumb a:hover {
+            text-decoration: underline;
         }
 
-        .card-list {
+        .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-            gap: 14px;
-            margin-top: 16px;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1.5rem;
         }
 
-        .card-link {
-            display: block;
-            padding: 16px 18px;
-            border: 1px solid #e3e7eb;
-            border-radius: 12px;
-            background: #fafafa;
-            color: #222;
-            text-decoration: none;
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 0.75rem;
+            padding: 1.5rem;
             transition: all 0.2s ease;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.05);
         }
 
-        .card-link:hover {
-            border-color: #1f7a3d;
-            background: #f1fff6;
+        .card:hover {
             transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            border-color: #cbd5e1;
         }
 
         .card-title {
-            font-size: 18px;
-            font-weight: bold;
-            margin-bottom: 6px;
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: var(--primary);
         }
 
-        .card-meta {
-            font-size: 13px;
-            color: #666;
+        .badge {
+            display: inline-block;
+            background: #e0e7ff;
+            color: var(--primary);
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            margin-top: auto;
+            align-self: flex-start;
         }
 
-        .empty {
-            padding: 18px;
-            background: #fff3f3;
-            border: 1px solid #ffd4d4;
-            color: #b30000;
-            border-radius: 10px;
+        .activities-container {
+            overflow-x: auto;
         }
 
-        table {
+        .activities-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 16px;
+            background: var(--card-bg);
+            border-radius: 0.75rem;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
         }
-
-        th, td {
-            padding: 12px;
-            border-bottom: 1px solid #e6e6e6;
+        
+        .activities-table th, .activities-table td {
+            padding: 1rem 1.5rem;
             text-align: left;
-            vertical-align: top;
+            border-bottom: 1px solid var(--border);
+            white-space: normal;
         }
-
-        th { background: #f5f5f5; }
-
-        tr:hover { background: #fafafa; }
-
-        .back-link {
+        
+        .activities-table th {
+            background: #f8fafc;
+            font-weight: 600;
+            color: var(--text-muted);
+            font-size: 0.875rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        
+        .activities-table tr:last-child td {
+            border-bottom: none;
+        }
+        
+        .activities-table tr:hover td {
+            background: #f8fafc;
+        }
+        
+        .tag {
             display: inline-block;
-            margin-top: 18px;
-            color: #1f7a3d;
-            text-decoration: none;
-            font-weight: bold;
+            background: #f1f5f9;
+            color: var(--text-muted);
+            padding: 0.2rem 0.5rem;
+            border-radius: 0.25rem;
+            font-size: 0.75rem;
+            border: 1px solid var(--border);
+            margin: 0.2rem;
         }
-
-        .section-note {
-            font-size: 14px;
-            color: #666;
-            margin-bottom: 10px;
+        
+        .empty-state {
+            text-align: center;
+            padding: 4rem 2rem;
+            background: var(--card-bg);
+            border-radius: 0.75rem;
+            color: var(--text-muted);
+            grid-column: 1 / -1;
+        }
+        
+        .loader {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-muted);
         }
     </style>
 </head>
 <body>
-<div class="container">
+    <header class="header">
+        <h1>Tourism Intelligence Explorer</h1>
+        <div class="search-container">
+            <input type="text" id="searchInput" class="search-input" placeholder="Search activities, tags, categories..." onkeypress="handleSearchKey(event)">
+            <button class="btn" onclick="executeSearch()">Search</button>
+        </div>
+    </header>
 
-    <h1>Tourist LLM Pipeline</h1>
-
-    <form action="/search" method="post" class="search-bar">
-        <input
-            type="text"
-            name="query"
-            placeholder="Search category, subcategory or activity..."
-            required
-        >
-        <button type="submit">Search</button>
-    </form>
-
-    {% if view == "categories" %}
-        <h2>Main Categories</h2>
-        <p class="section-note">Click any main category to open its subcategories.</p>
-
-        {% if main_categories %}
-            <div class="card-list">
-                {% for c in main_categories %}
-                    <a class="card-link" href="/category/{{ c['id'] }}">
-                        <div class="card-title">{{ c['name'] }}</div>
-                        <div class="card-meta">Usage Count: {{ c['usage_count'] }}</div>
-                    </a>
-                {% endfor %}
-            </div>
-        {% else %}
-            <div class="empty">No main categories found.</div>
-        {% endif %}
-    {% endif %}
-
-    {% if view == "subcategories" %}
-        <div class="breadcrumb">
-            <a href="/">Main Categories</a> / {{ main_category['name'] }}
+    <main class="container">
+        <div class="nav-controls">
+            <button class="nav-btn" onclick="goBack()" id="btnBack">← Back</button>
+            <button class="nav-btn" onclick="goForward()" id="btnForward">Forward →</button>
+        </div>
+        
+        <div id="breadcrumb" class="nav-breadcrumb">
+            <a onclick="navigate('categories')">Home (Categories)</a>
+        </div>
+        
+        <div id="contentHeader">
+            <h2 id="pageTitle">Main Categories</h2>
+            <p id="pageDescription" style="color: var(--text-muted); margin-bottom: 2rem;">Select a category to view its subcategories.</p>
         </div>
 
-        <h2>{{ main_category['name'] }}</h2>
-        <p class="section-note">Clean and reusable subcategories for this main category.</p>
-
-        {% if subcategories %}
-            <div class="card-list">
-                {% for s in subcategories %}
-                    <a class="card-link" href="/subcategory/{{ s['id'] }}">
-                        <div class="card-title">{{ s['name'] }}</div>
-                        <div class="card-meta">Usage Count: {{ s['usage_count'] }}</div>
-                    </a>
-                {% endfor %}
-            </div>
-        {% else %}
-            <div class="empty">No subcategories found for this main category.</div>
-        {% endif %}
-
-        <a class="back-link" href="/">← Back to Main Categories</a>
-    {% endif %}
-
-    {% if view == "activities" %}
-        <div class="breadcrumb">
-            <a href="/">Main Categories</a> /
-            <a href="/category/{{ main_category['id'] }}">{{ main_category['name'] }}</a> /
-            {{ subcategory['name'] }}
+        <div id="contentArea">
+            <!-- Content will be injected here via JavaScript -->
+            <div class="loader">Loading...</div>
         </div>
+    </main>
 
-        <h2>{{ subcategory['name'] }}</h2>
-        <p class="section-note">Activities linked with this subcategory.</p>
+    <script>
+        // Store current navigation state
+        let currentState = {
+            view: 'categories',
+            categoryName: '',
+            subcategoryName: '',
+            searchQuery: ''
+        };
 
-        {% if data %}
-            <table>
-                <tr>
-                    <th>Main Category</th>
-                    <th>Subcategory</th>
-                    <th>Canonical Activity</th>
-                    <th>Tags</th>
-                    <th>Confidence</th>
-                </tr>
-                {% for row in data %}
+        // Initialize page and history tracking
+        document.addEventListener('DOMContentLoaded', () => {
+            // Replace initial state
+            history.replaceState(currentState, 'Tourism Intelligence Explorer - Categories', '');
+            loadCategories(false);
+        });
+
+        window.addEventListener('popstate', (event) => {
+            if (event.state) {
+                currentState = event.state;
+                restoreState(currentState);
+            } else {
+                loadCategories(false);
+            }
+        });
+
+        function goBack() {
+            window.history.back();
+        }
+
+        function goForward() {
+            window.history.forward();
+        }
+
+        function restoreState(state) {
+            updateBreadcrumb();
+            if (state.view === 'categories') {
+                loadCategories(false);
+            } else if (state.view === 'subcategories') {
+                loadSubcategories(state.categoryId, state.categoryName, false);
+            } else if (state.view === 'activities') {
+                loadActivities(state.subcategoryId, state.subcategoryName, false);
+            } else if (state.view === 'search') {
+                searchData(state.searchQuery, false);
+            }
+        }
+
+        function updateBreadcrumb() {
+            const bc = document.getElementById('breadcrumb');
+            let html = `<a onclick="navigate('categories')">Home</a>`;
+            
+            if (currentState.view === 'subcategories' || currentState.view === 'activities') {
+                html += ` / <a onclick="navigate('subcategories', ${currentState.categoryId}, '${currentState.categoryName.replace(/'/g, "\\'")}')">${currentState.categoryName}</a>`;
+            }
+            if (currentState.view === 'activities') {
+                html += ` / ${currentState.subcategoryName}`;
+            }
+            if (currentState.view === 'search') {
+                html += ` / Search Results for "${currentState.searchQuery}"`;
+            }
+            
+            bc.innerHTML = html;
+        }
+
+        // Wrapper function to handle click navigations
+        function navigate(view, id, name) {
+            if (view === 'categories') {
+                loadCategories(true);
+            } else if (view === 'subcategories') {
+                loadSubcategories(id, name, true);
+            } else if (view === 'activities') {
+                loadActivities(id, name, true);
+            }
+        }
+
+        async function fetchAPI(url) {
+            document.getElementById('contentArea').innerHTML = '<div class="loader">Loading...</div>';
+            try {
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('API Error');
+                return await response.json();
+            } catch (error) {
+                document.getElementById('contentArea').innerHTML = `<div class="empty-state"><h3>Error</h3><p>${error.message}</p></div>`;
+                return null;
+            }
+        }
+
+        async function loadCategories(push = true) {
+            currentState = { view: 'categories' };
+            if (push) history.pushState(currentState, 'Categories', '');
+            updateBreadcrumb();
+            
+            document.getElementById('pageTitle').textContent = 'Main Categories';
+            document.getElementById('pageDescription').textContent = 'Select a category to view its subcategories.';
+            
+            const data = await fetchAPI('/categories');
+            if (!data) return;
+            
+            renderCards(data.categories, 'category');
+        }
+
+        async function loadSubcategories(categoryId, categoryName, push = true) {
+            currentState = { 
+                view: 'subcategories', 
+                categoryId: categoryId,
+                categoryName: categoryName 
+            };
+            if (push) history.pushState(currentState, `Subcategories: ${categoryName}`, '');
+            updateBreadcrumb();
+            
+            document.getElementById('pageTitle').textContent = `Subcategories`;
+            document.getElementById('pageDescription').textContent = `Select a subcategory under ${categoryName} to view activities.`;
+            
+            const data = await fetchAPI(`/categories/${categoryId}/subcategories`);
+            if (!data) return;
+            
+            renderCards(data.subcategories, 'subcategory');
+        }
+
+        async function loadActivities(subcategoryId, subcategoryName, push = true) {
+            currentState.view = 'activities';
+            currentState.subcategoryId = subcategoryId;
+            currentState.subcategoryName = subcategoryName;
+            if (push) history.pushState(currentState, `Activities: ${subcategoryName}`, '');
+            updateBreadcrumb();
+            
+            document.getElementById('pageTitle').textContent = `Activities Explorer`;
+            document.getElementById('pageDescription').textContent = `Raw activity offers under ${subcategoryName}.`;
+            
+            const data = await fetchAPI(`/subcategory/${subcategoryId}/activities`);
+            if (!data) return;
+            
+            renderActivitiesTable(data.activities);
+        }
+
+        function handleSearchKey(event) {
+            if (event.key === 'Enter') {
+                executeSearch();
+            }
+        }
+
+        async function executeSearch() {
+            const query = document.getElementById('searchInput').value.trim();
+            if (!query) return;
+            
+            searchData(query, true);
+        }
+
+        async function searchData(query, push = true) {
+            currentState = { 
+                view: 'search',
+                searchQuery: query
+            };
+            if (push) history.pushState(currentState, `Search: ${query}`, '');
+            updateBreadcrumb();
+            
+            document.getElementById('pageTitle').textContent = `Search Results`;
+            document.getElementById('pageDescription').textContent = `Showing raw activity offers matching "${query}".`;
+            
+            const data = await fetchAPI(`/search?q=${encodeURIComponent(query)}`);
+            if (!data) return;
+            
+            renderActivitiesTable(data.results);
+        }
+
+        function renderCards(items, type) {
+            const container = document.getElementById('contentArea');
+            if (!items || items.length === 0) {
+                container.innerHTML = `<div class="empty-state"><h3>No items found</h3><p>There is no data available for this selection.</p></div>`;
+                return;
+            }
+            
+            let html = '<div class="grid">';
+            for (const item of items) {
+                const nameEscaped = item.name.replace(/'/g, "\\'");
+                const clickHandler = type === 'category' 
+                    ? `onclick="navigate('subcategories', ${item.id}, '${nameEscaped}')"`
+                    : `onclick="navigate('activities', ${item.id}, '${nameEscaped}')"`;
+                    
+                html += `
+                    <div class="card" ${clickHandler}>
+                        <div class="card-title">${item.name}</div>
+                        <div class="badge">${item.usage_count || 0} Uses</div>
+                    </div>
+                `;
+            }
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        function renderTags(tagStr) {
+            if (!tagStr || tagStr === '-' || tagStr === 'nan') return '-';
+            return tagStr.split(',')
+                .map(t => t.trim())
+                .filter(t => t && t !== 'nan')
+                .map(t => `<span class="tag">${t}</span>`)
+                .join(' ');
+        }
+
+        function renderActivitiesTable(activities) {
+            const container = document.getElementById('contentArea');
+            if (!activities || activities.length === 0) {
+                container.innerHTML = `<div class="empty-state"><h3>No activities found</h3><p>Try exploring another category or modifying your search.</p></div>`;
+                return;
+            }
+            
+            let html = `
+                <div class="activities-container">
+                    <table class="activities-table">
+                        <thead>
+                            <tr>
+                                <th>Activity Name</th>
+                                <th>Category</th>
+                                <th>Subcategory</th>
+                                <th>Price</th>
+                                <th>Currency</th>
+                                <th>Location</th>
+                                <th>Source</th>
+                                <th>Tags</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+            `;
+            
+            for (const item of activities) {
+                // Determine names based on API differences
+                const name = item.canonical_name || item.raw_activity_name || 'Unknown';
+                const catName = item.main_category_name || item.main_category || 'Unknown';
+                const subCatName = item.subcategory_name || item.subcategory || 'Unknown';
+                
+                html += `
                     <tr>
-                        <td>{{ row['main_category_name'] }}</td>
-                        <td>{{ row['subcategory_name'] }}</td>
-                        <td>{{ row['canonical_name'] }}</td>
-                        <td>{{ row['tags'] }}</td>
-                        <td>{{ row['confidence'] }}</td>
+                        <td style="font-weight: 500; color: var(--primary);">${name}</td>
+                        <td style="color: var(--text-muted); font-size: 0.9rem;">${catName}</td>
+                        <td style="color: var(--text-muted); font-size: 0.9rem;">${subCatName}</td>
+                        <td style="color: #16a34a; font-weight: 600;">${item.price_amount !== null && item.price_amount !== undefined ? item.price_amount.toFixed(2) : '-'}</td>
+                        <td style="color: var(--text-muted); font-size: 0.9rem;">${item.price_currency || '-'}</td>
+                        <td style="color: var(--text-muted); font-size: 0.9rem;">${item.location_text || '-'}</td>
+                        <td style="font-size: 0.9rem;"><span class="tag">${item.source_name || '-'}</span></td>
+                        <td style="font-size: 0.8rem;">${renderTags(item.tags)}</td>
                     </tr>
-                {% endfor %}
-            </table>
-        {% else %}
-            <div class="empty">No activities found for this subcategory.</div>
-        {% endif %}
-
-        <a class="back-link" href="/category/{{ main_category['id'] }}">← Back to Subcategories</a>
-    {% endif %}
-
-    {% if view == "search" %}
-        <div class="breadcrumb">
-            <a href="/">Home</a> / Search Results
-        </div>
-
-        <h2>Results for "{{ query }}"</h2>
-
-        {% if data %}
-            <table>
-                <tr>
-                    <th>Main Category</th>
-                    <th>Subcategory</th>
-                    <th>Activity</th>
-                </tr>
-                {% for row in data %}
-                    <tr>
-                        <td>
-                            <a href="/category/{{ row['main_category_id'] }}">{{ row['main_category'] }}</a>
-                        </td>
-                        <td>
-                            {% if row['subcategory_id'] %}
-                                <a href="/subcategory/{{ row['subcategory_id'] }}">{{ row['subcategory'] }}</a>
-                            {% else %}
-                                -
-                            {% endif %}
-                        </td>
-                        <td>{{ row['canonical_name'] }}</td>
-                    </tr>
-                {% endfor %}
-            </table>
-        {% else %}
-            <div class="empty">No results found.</div>
-        {% endif %}
-
-        <a class="back-link" href="/">← Back to Main Categories</a>
-    {% endif %}
-
-</div>
+                `;
+            }
+            
+            html += `
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            container.innerHTML = html;
+        }
+    </script>
 </body>
 </html>

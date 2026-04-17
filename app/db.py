@@ -13,7 +13,7 @@ def get_conn():
     conn = psycopg.connect(
         settings.database_url,
         row_factory=dict_row,
-        connect_timeout=10,
+        connect_timeout=20,
         autocommit=True
     )
 

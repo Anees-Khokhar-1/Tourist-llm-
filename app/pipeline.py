@@ -1,170 +1,220 @@
 import os
-from typing import Dict, Any
+import csv
+import sys
+import glob
+from typing import Dict, Any, List
 
-from app.db import get_conn, init_db
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 from app.ingest import ingest_file
 from app.clean import clean_offers
-from app.canonical import cluster_offers, build_cluster_payload
+from app.canonical import cluster_offers, normalize_name, build_cluster_payload
 from app.llm import classify_cluster, seed_categories_if_empty
-from app.repo import (
-    insert_source,
-    insert_or_get_canonical_activity,
-    insert_offer,
-    get_existing_main_category_names,
-    upsert_category,
-    upsert_subcategory,
-    link_activity_subcategory,
-)
-from app.export import export_full_db_to_csv
+from app import db
 
-
-def run_pipeline(file_path: str) -> Dict[str, Any]:
-    if not os.path.exists(file_path):
-        raise FileNotFoundError(f"File not found: {file_path}")
-
-    conn = get_conn()
-
-    try:
-        # --------------------------------------------------
-        # 0. Ensure schema exists
-        # --------------------------------------------------
-        init_db(conn)
-
-        # --------------------------------------------------
-        # 1. Seed main categories if empty
-        # --------------------------------------------------
+def run_pipeline(input_paths: List[str] | None = None, output_path: str = "data/exports/final_dataset.csv"):
+    if input_paths is None:
+        raw_files = list(set(glob.glob("data/raw/*.json") + glob.glob("data/raw/*.JSON")))
+        # Only read from raw folder newly! The watcher will move them to processed afterwards.
+        input_paths = raw_files
+        
+    all_raw_offers = []
+    
+    # 1. Read existing final dataset to merge with new ones
+    if os.path.exists(output_path):
         try:
-            seed_categories_if_empty(conn)
+            with open(output_path, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    # Only add rows that look correctly formatted
+                    if row.get("raw_activity_name"):
+                        all_raw_offers.append(row)
+            print(f"Loaded {len(all_raw_offers)} existing records from {output_path}.")
         except Exception as e:
-            print("Category seeding failed:", e)
+            print(f"Warning: Failed to load existing {output_path}: {e}")
+            
+    # 2. Read raw input data from all found JSON files
+    new_offers_count = 0
+    for input_path in input_paths:
+        print(f"Loading raw data from: {input_path}")
+        if not os.path.exists(input_path):
+            print(f"Warning: Input file '{input_path}' not found, skipping.")
+            continue
+            
+        try:
+            ingested = ingest_file(input_path)
+            offers = ingested.get("offers", [])
+            source_name = ingested.get("source_name", "Unknown")
+            
+            # Use filename for tracking deduplication in Postgres via Supabase loader later
+            filename = os.path.basename(input_path)
+            
+            for o in offers:
+                if "source_name" not in o or not o["source_name"]:
+                    o["source_name"] = source_name
+                # Embed the origin filename implicitly or use source_name context
+                o["_filename"] = filename
+                
+            all_raw_offers.extend(offers)
+            new_offers_count += len(offers)
+            print(f"  -> Loaded {len(offers)} offers from {filename}.")
+        except Exception as e:
+            print(f"  -> Error loading {input_path}: {e}")
 
-        # --------------------------------------------------
-        # 2. Ingest & clean
-        # --------------------------------------------------
-        ingested = ingest_file(file_path)
-        offers = clean_offers(ingested.get("offers", []))
+    records_loaded = new_offers_count
+    print(f"new_records_loaded: {records_loaded}")
 
-        if not offers:
-            print("No offers found in file.")
-            return {
-                "file": os.path.basename(file_path),
-                "source_type": ingested.get("source_type"),
-                "offers_in_file": 0,
-                "clusters": 0,
-                "csv": None,
-            }
-
-        # --------------------------------------------------
-        # 3. Source record
-        # --------------------------------------------------
-        source_id = insert_source(
-            conn,
-            source_name=ingested.get("source_name"),
-            file_name=os.path.basename(file_path),
-            source_type=ingested.get("source_type"),
-        )
-
-        # --------------------------------------------------
-        # 4. Cluster similar offers
-        # --------------------------------------------------
-        clusters = cluster_offers(offers)
-
-        # --------------------------------------------------
-        # 5. Process each cluster
-        # --------------------------------------------------
-        for cluster in clusters:
-            try:
-                existing_categories = get_existing_main_category_names(conn)
-                cluster_payload = build_cluster_payload(cluster)
-
-                # ---- LLM classify
-                try:
-                    llm_result = classify_cluster(
-                        conn,
-                        cluster_payload,
-                        existing_categories,
-                    )
-                except Exception as e:
-                    print("Classification failed:", e)
-                    llm_result = {
-                        "canonical_activity_name": cluster[0].get("raw_activity_name", "Unknown"),
-                        "main_category": "Uncategorized",
-                        "subcategory": cluster[0].get("raw_activity_name", "Unknown"),
-                        "tags": [],
-                        "confidence": 0.0,
-                    }
-
-                # ---- Main category
-                main_category_name = (
-                    llm_result.get("main_category") or "Uncategorized"
-                ).strip()
-
-                main_category_id = upsert_category(
-                    conn,
-                    main_category_name,
-                    created_by_llm=True,
-                )
-
-                # ---- Canonical name
-                canonical_name = (
-                    llm_result.get("canonical_activity_name")
-                    or cluster[0].get("raw_activity_name")
-                    or "Unknown"
-                ).strip()
-
-                # ---- Insert / upsert canonical activity
-                canonical_id = insert_or_get_canonical_activity(
-                    conn,
-                    canonical_name,
-                    main_category_id,
-                    llm_result.get("tags", []),
-                    float(llm_result.get("confidence", 0.5)),
-                )
-
-                # ---- Single clean subcategory
-                subcategory_name = (
-                    llm_result.get("subcategory")
-                    or canonical_name
-                ).strip()
-
-                try:
-                    sub_id = upsert_subcategory(
-                        conn,
-                        subcategory_name,
-                        parent_id=main_category_id,
-                        created_by_llm=True,
-                    )
-                    if sub_id > 0:
-                        link_activity_subcategory(conn, canonical_id, sub_id)
-                except Exception as e:
-                    print("Subcategory insert/link failed:", e)
-
-                # ---- Insert offers
-                for o in cluster:
-                    try:
-                        insert_offer(conn, source_id, canonical_id, o)
-                    except Exception as e:
-                        print("Offer insert failed:", e)
-
-            except Exception as cluster_error:
-                print("Cluster processing failed:", cluster_error)
-                continue
-
-        # --------------------------------------------------
-        # 6. Export unified dataset
-        # --------------------------------------------------
-        csv_path = export_full_db_to_csv(
-            conn,
-            filename="final_dataset.csv",
-        )
-
+    if len(all_raw_offers) == 0:
+        print("No raw data found. Exiting.")
         return {
-            "file": os.path.basename(file_path),
-            "source_type": ingested.get("source_type"),
-            "offers_in_file": len(offers),
-            "clusters": len(clusters),
-            "csv": csv_path,
+            "records_loaded": 0,
+            "records_cleaned": 0,
+            "records_canonicalized": 0,
+            "records_exported": 0
         }
 
-    finally:
-        conn.close()
+    # 2. Clean and normalize
+    offers = clean_offers(all_raw_offers)
+    records_cleaned = len(offers)
+    print(f"records_cleaned: {records_cleaned}")
+
+    # 3. Use canonicalization logic
+    clusters = cluster_offers(offers)
+    records_canonicalized = len(clusters)
+    print(f"records_canonicalized: {records_canonicalized}")
+
+    # 4. Ensure exact columns
+    columns = [
+        "canonical_name",
+        "raw_activity_name",
+        "category",
+        "subcategory",
+        "tags",
+        "description",
+        "source_name",
+        "price_amount",
+        "price_currency",
+        "location_text",
+        "external_id",
+        "url"
+    ]
+
+    # 5. Save final output to directory
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    
+    valid_rows = 0
+    with open(output_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+
+        conn = db.get_conn()
+        try:
+            discovered_categories = seed_categories_if_empty(conn)
+        except Exception as e:
+            print(f"Warning: Failed to seed categories: {e}")
+            discovered_categories = []
+            
+        # Keep an active in-memory taxonomy to prevent LLM duplication during the run!
+        discovered_taxonomy: Dict[str, List[str]] = {}
+        
+        for i, cluster in enumerate(clusters):
+            if not cluster:
+                continue
+                
+            # Use canonicalization logic to standardize naming
+            rep_raw_name = cluster[0].get("raw_activity_name", "")
+            assigned_canonical = normalize_name(rep_raw_name)
+
+            cluster_payload = build_cluster_payload(cluster)
+            
+            try:
+                print(f"  -> Classifying cluster {i+1}/{len(clusters)} via LLM...")
+                # Pass the actively growing taxonomy tree into the cluster classifier
+                llm_result = classify_cluster(conn, cluster_payload, discovered_categories, discovered_taxonomy)
+                main_category = str(llm_result.get("main_category") or "Uncategorized").strip()
+                subcategory = str(llm_result.get("subcategory") or "").strip()
+                tags_list = llm_result.get("tags") or []
+                
+                # We can prefer the LLM's suggested canonical name if the regex normalizer failed
+                if not assigned_canonical:
+                    assigned_canonical = str(llm_result.get("canonical_activity_name") or "").strip()
+                
+                if main_category and main_category not in discovered_categories:
+                    discovered_categories.append(main_category)
+                    
+                if main_category and subcategory:
+                    if main_category not in discovered_taxonomy:
+                        discovered_taxonomy[main_category] = []
+                    if subcategory not in discovered_taxonomy[main_category]:
+                        discovered_taxonomy[main_category].append(subcategory)
+                        
+            except Exception as e:
+                print(f"   Warning: LLM Classification failed for cluster {i+1}: {e}")
+                main_category = "Uncategorized"
+                subcategory = assigned_canonical if assigned_canonical else "Unknown"
+                tags_list = []
+                
+            tags_str = ", ".join([str(t).strip() for t in tags_list])
+
+            for o in cluster:
+                raw_name = o.get("raw_activity_name", "")
+                c_name = assigned_canonical if assigned_canonical else normalize_name(raw_name)
+                
+                # 9. Remove rows with missing canonical_name
+                if not c_name:
+                    continue
+                
+                # 7. Ensure price_amount is numeric
+                try:
+                    raw_price = o.get("price_amount")
+                    price = float(raw_price) if raw_price is not None and str(raw_price).strip() != "" else ""
+                except (ValueError, TypeError):
+                    price = ""
+                    
+                # 6. Missing required columns created with LLM categorized values
+                row = {
+                    "canonical_name": c_name,
+                    "raw_activity_name": raw_name,
+                    "category": main_category,
+                    "subcategory": subcategory,
+                    "tags": tags_str,
+                    "description": o.get("description") or " - ",
+                    "source_name": o.get("source_name") or "Unknown",
+                    "price_amount": price if price != "" else " - ",
+                    "price_currency": o.get("price_currency") or " - ",
+                    "location_text": o.get("location_text") or " - ",
+                    "external_id": o.get("external_id") or " - ",
+                    "url": o.get("url") or " - "
+                }
+                
+                writer.writerow(row)
+                valid_rows += 1
+
+    records_exported = valid_rows
+    print(f"records_exported: {records_exported}")
+    
+    return {
+        "records_loaded": records_loaded,
+        "records_cleaned": records_cleaned,
+        "records_canonicalized": records_canonicalized,
+        "records_exported": records_exported
+    }
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        # User provided a specific file/dir
+        input_arg = sys.argv[1]
+        output_file = sys.argv[2] if len(sys.argv) > 2 else "data/exports/final_dataset.csv"
+        
+        if os.path.isdir(input_arg):
+            input_files = list(set(glob.glob(os.path.join(input_arg, "*.json")) + glob.glob(os.path.join(input_arg, "*.JSON"))))
+        else:
+            input_files = [input_arg]
+    else:
+        # Default behavior: search common directories for JSON files
+        raw_files = list(set(glob.glob("data/raw/*.json") + glob.glob("data/raw/*.JSON")))
+        input_files = raw_files
+        
+        output_file = "data/exports/final_dataset.csv"
+        
+    run_pipeline(input_files, output_file)

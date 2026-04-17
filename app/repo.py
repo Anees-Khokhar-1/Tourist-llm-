@@ -207,7 +207,7 @@ def upsert_subcategory(conn, subcategory_name: str, parent_id: int, created_by_l
 
         count_row = cur.fetchone()
 
-        if count_row and int(count_row["c"]) >= 7:
+        if count_row and int(count_row["c"]) >= 6:
 
             cur.execute("""
                 SELECT id

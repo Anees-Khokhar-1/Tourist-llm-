@@ -26,8 +26,18 @@ from app.repo import (
 # HELPERS
 # =========================================================
 
-class OpenAIError(Exception):
+class LLMError(Exception):
     pass
+
+
+def strip_label_prefix(name: str) -> str:
+    """Remove 'New Subcategory:', 'New Category:', or similar label prefixes from LLM output."""
+    prefixes = ["New Subcategory:", "New Category:", "Subcategory:", "Category:"]
+    cleaned = name.strip()
+    for prefix in prefixes:
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix):].strip()
+    return cleaned
 
 
 def extract_json(text: str) -> str:
@@ -38,25 +48,25 @@ def extract_json(text: str) -> str:
 
 
 # =========================================================
-# OPENAI CALL
+# LLM CALL (Mistral)
 # =========================================================
 
-def call_openai(
+def call_llm(
     system_prompt: str,
     user_prompt: str,
     max_retries: int = 3,
     max_tokens: int = 700,
 ) -> str:
 
-    url = "https://api.openai.com/v1/chat/completions"
+    url = "https://api.mistral.ai/v1/chat/completions"
 
     headers = {
-        "Authorization": f"Bearer {settings.openai_api_key}",
+        "Authorization": f"Bearer {settings.mistral_api_key}",
         "Content-Type": "application/json",
     }
 
     payload = {
-        "model": settings.openai_model,
+        "model": settings.mistral_model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -77,7 +87,7 @@ def call_openai(
             )
 
             if r.status_code == 429:
-                raise OpenAIError("Quota exceeded. Check billing.")
+                raise LLMError("Quota exceeded. Check billing.")
 
             if r.status_code >= 500:
                 time.sleep(2 ** attempt)
@@ -89,69 +99,38 @@ def call_openai(
             content = data["choices"][0]["message"]["content"].strip()
 
             if not content:
-                raise OpenAIError("Empty OpenAI response")
+                raise LLMError("Empty LLM response")
 
             return content
 
         except Exception as e:
             if attempt == max_retries:
-                raise OpenAIError(str(e))
+                raise LLMError(str(e))
             time.sleep(2 ** attempt)
 
-    raise OpenAIError("OpenAI failed after retries")
+    raise LLMError("LLM call failed after retries")
 
 
 # =========================================================
 # CATEGORY SEED (MAIN CATEGORIES ONLY)
 # =========================================================
 
-CATEGORY_SEED_PROMPT = """
-Create reusable tourist attraction main categories.
-
-Examples:
-Food, Historical / Cultural, Desert Safari, City Tours,
-Water Activities, Theme Parks, Observation Decks,
-Cruises, Adventure Activities, Museums, Wildlife, Nature.
-
-Rules:
-- Only broad reusable MAIN categories
-- Do not include subcategories
-- Short and clean names
-- Return JSON only:
-{ "categories": ["..."] }
-"""
+# Reference list for LLM prompt guidance. NOT inserted into DB.
+# Categories are only created when activities actually use them.
+REFERENCE_CATEGORIES = [
+    "Adventure", "Cruises", "City Tours", "Nature",
+    "Iconic Landmarks", "Museums", "Water Activities",
+    "Wildlife", "Culture", "Theme Parks"
+]
 
 
 def seed_categories_if_empty(conn) -> List[str]:
+    """Return existing main category names, or reference list for LLM guidance."""
     existing = get_existing_main_category_names(conn)
     if existing:
         return existing
-
-    raw = call_openai(
-        "You are a tourism taxonomy engine.",
-        CATEGORY_SEED_PROMPT,
-        max_tokens=300,
-    )
-
-    clean = extract_json(raw)
-
-    try:
-        parsed = json.loads(clean)
-    except Exception:
-        raise OpenAIError(f"Invalid JSON from OpenAI: {raw}")
-
-    categories = [
-        str(c).strip()
-        for c in parsed.get("categories", [])
-        if str(c).strip()
-    ]
-
-    categories = list(dict.fromkeys(categories))
-
-    for c in categories:
-        upsert_category(conn, c, created_by_llm=True)
-
-    return get_existing_main_category_names(conn)
+    # Return reference list for LLM prompt — NOT inserted into DB
+    return REFERENCE_CATEGORIES.copy()
 
 
 # =========================================================
@@ -162,48 +141,68 @@ def classify_cluster(
     conn,
     cluster_payload: Dict[str, Any],
     existing_categories: List[str],
+    discovered_taxonomy: Dict[str, List[str]] | None = None
 ) -> Dict[str, Any]:
 
-    existing_subcategories: List[str] = []
+    taxonomy: Dict[str, List[str]] = {}
 
     try:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT name
-                FROM categories
-                WHERE parent_id IS NOT NULL
-                ORDER BY name
+                SELECT 
+                    main.name as main_name, 
+                    sub.name as sub_name
+                FROM categories sub
+                JOIN categories main ON sub.parent_id = main.id
+                ORDER BY main.name, sub.name
             """)
             rows = cur.fetchall()
 
-        existing_subcategories = [r["name"] for r in rows]
+        for r in rows:
+            m = r["main_name"]
+            s = r["sub_name"]
+            if m not in taxonomy:
+                taxonomy[m] = []
+            if s not in taxonomy[m]:
+                taxonomy[m].append(s)
 
     except Exception:
-        existing_subcategories = []
+        pass
+        
+    # Merge continuously discovered taxonomy from runtime pipeline processing
+    if discovered_taxonomy:
+        for m, subs in discovered_taxonomy.items():
+            if m not in taxonomy:
+                taxonomy[m] = []
+            for s in subs:
+                if s not in taxonomy[m]:
+                    taxonomy[m].append(s)
 
     prompt = f"""
-Existing MAIN categories:
-{json.dumps(existing_categories, ensure_ascii=False)}
+Existing Taxonomy (Main Category -> Subcategories):
+{json.dumps(taxonomy, ensure_ascii=False) if taxonomy else "{}"}
 
-Existing subcategories:
-{json.dumps(existing_subcategories, ensure_ascii=False)}
+Fallback MAIN categories (Use these if no matching Main Category is in the taxonomy):
+{json.dumps(existing_categories, ensure_ascii=False)}
 
 Activity data:
 {json.dumps(cluster_payload, ensure_ascii=False)}
 
 Task:
-1. Choose the best existing MAIN category if possible.
+1. Choose the best existing MAIN category.
 2. Choose ONLY ONE best subcategory.
-3. Reuse existing category/subcategory if similar.
-4. Create a new one only if absolutely necessary.
+3. Reuse existing category/subcategory EXACTLY as written in the Taxonomy if they fit. Do not create duplicates or synonyms (e.g. use "Go Karting" if it exists, do not create "Go-Karting").
+4. Ensure the subcategory makes logical sense under the chosen Main Category.
+5. Create a new subcategory ONLY if absolutely necessary.
 
 Rules:
 - Main category must be broad and reusable
 - Subcategory must be simple, clean, and reusable
-- Do NOT create more than one subcategory
+- Do NOT prefix the subcategory with "New Subcategory:" or any other labels
+- Do NOT create more than six subcategories
 - Do NOT create booking terms
 - Do NOT create marketing words
-- Do NOT create noisy duplicates
+- Do NOT create noisy duplicates (check the taxonomy carefully)
 - Keep subcategory short and human-friendly
 
 Bad subcategories:
@@ -237,14 +236,14 @@ Return JSON only:
 """
 
     try:
-        raw = call_openai(
+        raw = call_llm(
             "You classify tourist attractions into clean reusable categories and subcategories.",
             prompt,
             max_tokens=500,
         )
 
         clean = extract_json(raw)
-        result = json.loads(clean)
+        result: Dict[str, Any] = dict(json.loads(clean))
 
     except Exception as e:
         print("LLM ERROR:", e)
@@ -255,7 +254,7 @@ Return JSON only:
             else "Unknown"
         )
 
-        result = {
+        result: Dict[str, Any] = {
             "canonical_activity_name": first_name,
             "main_category": "Uncategorized",
             "subcategory": first_name,
@@ -263,20 +262,20 @@ Return JSON only:
             "confidence": 0.0,
         }
 
-    result["canonical_activity_name"] = (
+    result["canonical_activity_name"] = str(
         result.get("canonical_activity_name") or "Unknown"
     ).strip()
 
-    result["main_category"] = (
+    result["main_category"] = strip_label_prefix(str(
         result.get("main_category") or "Uncategorized"
-    ).strip()
+    ).strip())
 
-    result["subcategory"] = (
+    result["subcategory"] = strip_label_prefix(str(
         result.get("subcategory") or result["canonical_activity_name"]
-    ).strip()
+    ).strip())
 
     tags = result.get("tags") or []
-    clean_tags = []
+    clean_tags: List[str] = []
     seen = set()
     for t in tags:
         tt = str(t).strip().lower()

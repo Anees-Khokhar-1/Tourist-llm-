@@ -15,7 +15,7 @@ def detect_source(payload: Dict[str, Any]) -> str:
         if payload.get("data", {}).get("attractionsProduct", {}).get("suggestionsV2", {}).get("products"):
             return "booking"
         
-        if payload.get("data", {}).get("attractionsProduct", {}).get("suggestionsV2", {}).get("products"):
+        if payload.get("pageData", {}).get("items"):
             return "headout"
 
     return "generic"
@@ -57,13 +57,56 @@ def parse_groupon(payload: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
 
         url = safe_str(a.get("url"))
 
-        location = safe_str(a.get("redemption_locations_short"))
+        # Location Parsing
+        location = None
+        redemption_locations = a.get("redemptionLocations")
+        
+        if redemption_locations:
+            # It could be a string containing JSON from a bad dump, or a parsed list
+            if isinstance(redemption_locations, str):
+                try:
+                    redemption_locations = json.loads(redemption_locations)
+                except Exception:
+                    pass
+                    
+            if isinstance(redemption_locations, list) and redemption_locations:
+                first_loc = redemption_locations[0]
+                if isinstance(first_loc, dict):
+                    # Priority extraction: city > streetAddress1 > country
+                    for key in ["city", "streetAddress1", "country"]:
+                        val = first_loc.get(key)
+                        if val:
+                            location = safe_str(val)
+                            break
+        
+        # Fallback
+        if not location:
+            short_loc = a.get("redemption_locations_short")
+            if isinstance(short_loc, str):
+                try:
+                    parsed_loc = json.loads(short_loc)
+                    if isinstance(parsed_loc, list) and parsed_loc:
+                        first_loc = parsed_loc[0]
+                        if isinstance(first_loc, dict):
+                            for key in ["city", "streetAddress1", "country"]:
+                                val = first_loc.get(key)
+                                if val:
+                                    location = safe_str(val)
+                                    break
+                except Exception:
+                    location = safe_str(short_loc)
 
         price_amount = None
-
-        if isinstance(a.get("price_array"), list) and a["price_array"]:
+        pa = a.get("price_array")
+        if isinstance(pa, str):
             try:
-                price_amount = float(a["price_array"][0])
+                pa = json.loads(pa)
+            except Exception:
+                pass
+
+        if isinstance(pa, list) and pa:
+            try:
+                price_amount = float(pa[0]) / 100.0
             except Exception:
                 price_amount = None
 
@@ -138,21 +181,21 @@ def parse_booking(payload: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
 # ==========================================================
 def parse_headout(payload: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
 
-    products = payload["data"]["attractionsProduct"]["suggestionsV2"]["products"]
+    items = payload.get("pageData", {}).get("items", [])
 
     offers: List[Dict[str, Any]] = []
 
-    for p in products:
+    for item in items:
 
-        name = safe_str(p.get("name"))
+        name = safe_str(item.get("title") or item.get("name"))
 
-        desc = safe_str(p.get("shortDescription") or p.get("description"))
+        desc = safe_str(item.get("subtext") or item.get("metaDescription"))
 
-        rp = p.get("representativePrice") or {}
+        sp = item.get("startingPrice") or {}
 
-        currency = safe_str(rp.get("currency"))
+        currency = safe_str(sp.get("currency"))
 
-        price_amount = rp.get("publicAmount") or rp.get("chargeAmount")
+        price_amount = sp.get("listingPrice") or sp.get("originalListingPrice")
 
         if price_amount is not None:
             try:
@@ -160,25 +203,16 @@ def parse_headout(payload: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
             except Exception:
                 price_amount = None
 
-        city = None
-        country = None
-
-        addr_list = (p.get("addresses") or {}).get("attraction") or []
-
-        if addr_list:
-            city = safe_str(addr_list[0].get("city"))
-            country = safe_str(addr_list[0].get("country"))
-
-        location_text = ", ".join([x for x in [city, country] if x])
+        city = safe_str(item.get("cityCode"))
 
         offers.append({
-            "external_id": safe_str(p.get("id")),
+            "external_id": safe_str(item.get("id")),
             "raw_activity_name": name,
             "description": desc,
             "price_amount": price_amount,
             "price_currency": currency,
             "duration_minutes": None,
-            "location_text": location_text or None,
+            "location_text": city or None,
             "url": None,
         })
 

@@ -8,10 +8,10 @@ load_dotenv()
 @dataclass(frozen=True)
 class Settings:
     # =========================
-    # OPENAI
+    # MISTRAL
     # =========================
-    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
-    openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
+    mistral_api_key: str = os.getenv("MISTRAL_API_KEY", "")
+    mistral_model: str = os.getenv("MISTRAL_MODEL", "ministral-3b-latest")
 
     # =========================
     # DATABASE (Supabase PostgreSQL)

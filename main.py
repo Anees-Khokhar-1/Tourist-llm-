@@ -12,7 +12,8 @@ from app.db import (
     get_activities_by_subcategory,
     search_everything,
 )
-from app.watcher import process_existing_files, watch_raw_folder
+from app.orchestrator import run_startup_pipeline
+from app.file_watcher import start_file_watcher
 
 app = FastAPI(title="Tourist LLM Pipeline")
 
@@ -23,17 +24,13 @@ template = env.get_template("category_template.html")
 @app.on_event("startup")
 def startup_event():
     conn = get_conn()
-    #try:
-       # init_db(conn)
-    #finally:
-       # conn.close()
 
     print("✅ Database initialized")
 
-    process_existing_files()
+    run_startup_pipeline()
     print("✅ Existing raw files processed")
 
-    thread = threading.Thread(target=watch_raw_folder, daemon=True)
+    thread = threading.Thread(target=start_file_watcher, daemon=True)
     thread.start()
 
 
